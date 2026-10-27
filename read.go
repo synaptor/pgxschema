@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -69,9 +69,14 @@ var (
 	reDefaultValueType = regexp.MustCompile(`^(.+)::[a-z_ ]+$`)
 )
 
+// Querier runs SQL queries, for example *pgxpool.Pool or pgx.Tx.
+type Querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
 // Read reads the existing database schema.
-func Read(ctx context.Context, pool *pgxpool.Pool) (*DatabaseSchema, error) {
-	rows, err := pool.Query(ctx, sqlListTables)
+func Read(ctx context.Context, db Querier) (*DatabaseSchema, error) {
+	rows, err := db.Query(ctx, sqlListTables)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +97,7 @@ func Read(ctx context.Context, pool *pgxpool.Pool) (*DatabaseSchema, error) {
 	schema := new(DatabaseSchema)
 	for _, tableName := range tableNames {
 		table := &TableSchema{Name: tableName}
-		rows, err := pool.Query(ctx, sqlListColumns, tableName)
+		rows, err := db.Query(ctx, sqlListColumns, tableName)
 		if err != nil {
 			return nil, err
 		}
@@ -201,7 +206,7 @@ func Read(ctx context.Context, pool *pgxpool.Pool) (*DatabaseSchema, error) {
 		}
 
 		// Read primary key constraint
-		rows, err = pool.Query(ctx, sqlListPrimaryKey, fmt.Sprintf("public.%s", tableName))
+		rows, err = db.Query(ctx, sqlListPrimaryKey, fmt.Sprintf("public.%s", tableName))
 		if err != nil {
 			return nil, fmt.Errorf("reading primary key for table %s: %w", tableName, err)
 		}
@@ -217,7 +222,7 @@ func Read(ctx context.Context, pool *pgxpool.Pool) (*DatabaseSchema, error) {
 			return nil, fmt.Errorf("reading primary key for table %s: %w", tableName, err)
 		}
 
-		rows, err = pool.Query(ctx, sqlListIndexes, fmt.Sprintf("public.%s", tableName))
+		rows, err = db.Query(ctx, sqlListIndexes, fmt.Sprintf("public.%s", tableName))
 		if err != nil {
 			return nil, fmt.Errorf("reading indexes for table %s: %w", tableName, err)
 		}

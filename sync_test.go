@@ -162,6 +162,73 @@ func TestSync(t *testing.T) {
 					}
 				})
 			}
+
+			t.Run("concurrent", func(t *testing.T) {
+				t.Parallel()
+				ctx := t.Context()
+
+				dbName := testDatabaseName(t)
+				userName := dbName + "_user"
+
+				adminConn, err := pgx.Connect(ctx, defaultConnStr)
+				if err != nil {
+					t.Fatalf("connecting to default database: %v", err)
+				}
+				for _, stmt := range []string{
+					"CREATE DATABASE " + pgx.Identifier{dbName}.Sanitize(),
+					// Instances with different users must share the lock.
+					"CREATE ROLE " + pgx.Identifier{userName}.Sanitize() + " LOGIN SUPERUSER PASSWORD 'secret'",
+				} {
+					if _, err := adminConn.Exec(ctx, stmt); err != nil {
+						adminConn.Close(ctx)
+						t.Fatalf("executing %q: %v", stmt, err)
+					}
+				}
+				if err := adminConn.Close(ctx); err != nil {
+					t.Fatalf("closing admin connection: %v", err)
+				}
+
+				target := &DatabaseSchema{}
+				for i := range 10 {
+					target.Tables = append(target.Tables, &TableSchema{
+						Name: fmt.Sprintf("table_%d", i),
+						Columns: []*ColumnSchema{
+							{Name: "id", Type: ColumnTypeSerial},
+							{Name: "name", Type: ColumnTypeVarchar, Length: 100},
+						},
+						PrimaryKey: []string{"id"},
+						Indexes:    []*IndexSchema{{Columns: []string{"name"}, Unique: true}},
+					})
+				}
+
+				const instances = 8
+				errs := make(chan error, instances)
+				for i := range instances {
+					cfg, err := pgxpool.ParseConfig(defaultConnStr)
+					if err != nil {
+						t.Fatalf("parsing connection config: %v", err)
+					}
+					cfg.ConnConfig.Database = dbName
+					cfg.ConnConfig.RuntimeParams["application_name"] = fmt.Sprintf("instance_%d", i)
+					if i%2 == 1 {
+						cfg.ConnConfig.User = userName
+						cfg.ConnConfig.Password = "secret"
+					}
+					pool, err := pgxpool.NewWithConfig(ctx, cfg)
+					if err != nil {
+						t.Fatalf("connecting to database %q: %v", dbName, err)
+					}
+					t.Cleanup(pool.Close)
+					go func() {
+						errs <- Sync(ctx, pool, target)
+					}()
+				}
+				for range instances {
+					if err := <-errs; err != nil {
+						t.Errorf("concurrent sync: %v", err)
+					}
+				}
+			})
 		})
 	}
 }
