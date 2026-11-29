@@ -49,7 +49,7 @@ const (
 		`
 
 	sqlListIndexes = `
-			SELECT 
+			SELECT
 				c.relname AS index_name,
 				i.indisunique,
 				am.amname,
@@ -62,6 +62,24 @@ const (
 			WHERE i.indrelid = $1::regclass
 				AND NOT i.indisprimary
 			ORDER BY c.relname, array_position(i.indkey, a.attnum)
+		`
+
+	sqlListSequences = `
+			SELECT
+				c.relname,
+				s.seqincrement
+			FROM pg_sequence s
+			JOIN pg_class c ON c.oid = s.seqrelid
+			JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = 'public'
+				AND NOT EXISTS (
+					SELECT 1 FROM pg_depend d
+					WHERE d.objid = c.oid
+						AND d.classid = 'pg_class'::regclass
+						AND d.refclassid = 'pg_class'::regclass
+						AND d.deptype IN ('a', 'i')
+				)
+			ORDER BY c.relname
 		`
 )
 
@@ -269,5 +287,28 @@ func Read(ctx context.Context, db Querier) (*DatabaseSchema, error) {
 
 		schema.Tables = append(schema.Tables, table)
 	}
+
+	rows, err = db.Query(ctx, sqlListSequences)
+	if err != nil {
+		return nil, fmt.Errorf("reading sequences: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			name      string
+			increment int64
+		)
+		if err := rows.Scan(&name, &increment); err != nil {
+			return nil, fmt.Errorf("scanning sequence: %w", err)
+		}
+		schema.Sequences = append(schema.Sequences, &SequenceSchema{
+			Name:      name,
+			Increment: increment,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading sequences: %w", err)
+	}
+
 	return schema, nil
 }

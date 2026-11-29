@@ -12,7 +12,7 @@
 - No standalone schema migration tools needed.
 - Support for progressive rollouts: multiple versions of the application won't fight for schema updates.
 - Many instances can start at the same time without conflicts.
-- Only safe schema changes are applied automatically (e.g., adding columns, creating tables, expanding types).
+- Only safe schema changes are applied automatically (e.g., adding columns, creating tables, creating sequences, expanding types).
 - Schema changes that are not safe (i.e., changes that can cause data loss) are logged as warnings for manual execution.
 
 ## Usage
@@ -69,6 +69,14 @@ func main() {
                     {Columns: []string{"user_id", "created_at"}},
                 },
             },
+        },
+
+        // Standalone sequences.
+        Sequences: []*pgxschema.SequenceSchema{
+            {Name: "order_number_seq"},
+
+            // Sequence with a custom increment.
+            {Name: "even_seq", Increment: 2},
         },
     }); err != nil {
         log.Fatal(err)

@@ -7,6 +7,18 @@ package pgxschema
 type DatabaseSchema struct {
 	// Tables in the database.
 	Tables []*TableSchema
+
+	// Sequences in the database.
+	Sequences []*SequenceSchema
+}
+
+// SequenceSchema represents the schema of a standalone sequence.
+type SequenceSchema struct {
+	// Name of the sequence.
+	Name string
+
+	// Increment of the sequence. Default - 1.
+	Increment int64
 }
 
 // TableSchema represents the schema of a table.

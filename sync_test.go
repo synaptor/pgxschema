@@ -23,12 +23,18 @@ func TestSync(t *testing.T) {
 	compareIndexWhere := cmp.Comparer(func(a, b string) bool {
 		return normalizeIndexWhere(a) == normalizeIndexWhere(b)
 	})
+	compareSequenceIncrement := cmp.Comparer(func(a, b int64) bool {
+		return normalizeSequenceIncrement(a) == normalizeSequenceIncrement(b)
+	})
 	schemaCompareOpts := cmp.Options{
 		ignoreIndexNames,
 		compareIndexMethod,
 		cmp.FilterPath(func(p cmp.Path) bool {
 			return p.Last().String() == ".Where"
 		}, compareIndexWhere),
+		cmp.FilterPath(func(p cmp.Path) bool {
+			return p.Last().String() == ".Increment"
+		}, compareSequenceIncrement),
 	}
 
 	// Define which Postgres versions to test against. Test on something old and something new.

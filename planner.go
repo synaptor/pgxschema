@@ -72,7 +72,58 @@ func Plan(current, target *DatabaseSchema) (automated []string, manual []string,
 		}
 	}
 
+	// Process sequences
+	seqAuto, seqManual, err := generateSequenceSQL(current.Sequences, target.Sequences)
+	if err != nil {
+		return nil, nil, err
+	}
+	automated = append(automated, seqAuto...)
+	manual = append(manual, seqManual...)
+
 	return automated, manual, nil
+}
+
+func generateSequenceSQL(current, target []*SequenceSchema) (automated []string, manual []string, err error) {
+	currentSeqs := make(map[string]*SequenceSchema)
+	for _, seq := range current {
+		currentSeqs[seq.Name] = seq
+	}
+
+	targetSeqs := make(map[string]*SequenceSchema)
+	for _, seq := range target {
+		if seq.Name == "" {
+			return nil, nil, fmt.Errorf("sequence requires a name")
+		}
+		if _, ok := targetSeqs[seq.Name]; ok {
+			return nil, nil, fmt.Errorf("duplicate sequence %q", seq.Name)
+		}
+		targetSeqs[seq.Name] = seq
+	}
+
+	for _, seq := range target {
+		if currentSeqs[seq.Name] == nil {
+			automated = append(automated, generateCreateSequenceSQL(seq))
+		}
+	}
+
+	for _, seq := range current {
+		if targetSeqs[seq.Name] == nil {
+			manual = append(manual, fmt.Sprintf("DROP SEQUENCE %s", seq.Name))
+		}
+	}
+
+	return automated, manual, nil
+}
+
+func generateCreateSequenceSQL(seq *SequenceSchema) string {
+	return fmt.Sprintf("CREATE SEQUENCE %s INCREMENT BY %d", seq.Name, normalizeSequenceIncrement(seq.Increment))
+}
+
+func normalizeSequenceIncrement(increment int64) int64 {
+	if increment == 0 {
+		return 1
+	}
+	return increment
 }
 
 func generateCreateTableStatements(table *TableSchema) []string {

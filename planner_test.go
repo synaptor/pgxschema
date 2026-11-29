@@ -1631,6 +1631,61 @@ var (
 				"CREATE INDEX indexed_items_tags_gin_idx ON indexed_items USING gin (tags)",
 			},
 		},
+		{
+			name:    "create sequence",
+			current: &DatabaseSchema{},
+			target: &DatabaseSchema{
+				Sequences: []*SequenceSchema{
+					{Name: "order_number_seq"},
+				},
+			},
+			wantAutomated: []string{"CREATE SEQUENCE order_number_seq INCREMENT BY 1"},
+		},
+		{
+			name:    "create sequence with increment",
+			current: &DatabaseSchema{},
+			target: &DatabaseSchema{
+				Sequences: []*SequenceSchema{
+					{Name: "even_seq", Increment: 2},
+				},
+			},
+			wantAutomated: []string{"CREATE SEQUENCE even_seq INCREMENT BY 2"},
+		},
+		{
+			name: "create sequence alongside table",
+			current: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name:       "users",
+						Columns:    []*ColumnSchema{{Name: "id", Type: ColumnTypeSerial, Nullable: false}},
+						PrimaryKey: []string{"id"},
+					},
+				},
+			},
+			target: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name:       "users",
+						Columns:    []*ColumnSchema{{Name: "id", Type: ColumnTypeSerial, Nullable: false}},
+						PrimaryKey: []string{"id"},
+					},
+				},
+				Sequences: []*SequenceSchema{
+					{Name: "invoice_seq"},
+				},
+			},
+			wantAutomated: []string{"CREATE SEQUENCE invoice_seq INCREMENT BY 1"},
+		},
+		{
+			name: "drop sequence",
+			current: &DatabaseSchema{
+				Sequences: []*SequenceSchema{
+					{Name: "legacy_seq"},
+				},
+			},
+			target:     &DatabaseSchema{},
+			wantManual: []string{"DROP SEQUENCE legacy_seq"},
+		},
 	}
 )
 
