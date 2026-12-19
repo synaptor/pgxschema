@@ -19,6 +19,10 @@ type SequenceSchema struct {
 
 	// Increment of the sequence. Default - 1.
 	Increment int64
+
+	// Type is the data type of the sequence: ColumnTypeInteger or ColumnTypeBigint.
+	// Zero value means bigint.
+	Type ColumnType
 }
 
 // TableSchema represents the schema of a table.
@@ -104,6 +108,8 @@ type ColumnType string
 const (
 	ColumnTypeInteger   ColumnType = "integer"
 	ColumnTypeSerial    ColumnType = "serial"
+	ColumnTypeBigint    ColumnType = "bigint"
+	ColumnTypeBigserial ColumnType = "bigserial"
 	ColumnTypeNumeric   ColumnType = "numeric"
 	ColumnTypeVarchar   ColumnType = "varchar"
 	ColumnTypeText      ColumnType = "text"

@@ -3,6 +3,7 @@ package pgxschema
 import (
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -26,6 +27,9 @@ func TestSync(t *testing.T) {
 	compareSequenceIncrement := cmp.Comparer(func(a, b int64) bool {
 		return normalizeSequenceIncrement(a) == normalizeSequenceIncrement(b)
 	})
+	compareSequenceType := cmp.Comparer(func(a, b ColumnType) bool {
+		return normalizeSequenceType(a) == normalizeSequenceType(b)
+	})
 	schemaCompareOpts := cmp.Options{
 		ignoreIndexNames,
 		compareIndexMethod,
@@ -35,6 +39,9 @@ func TestSync(t *testing.T) {
 		cmp.FilterPath(func(p cmp.Path) bool {
 			return p.Last().String() == ".Increment"
 		}, compareSequenceIncrement),
+		cmp.FilterPath(func(p cmp.Path) bool {
+			return p.Last().String() == ".Type" && p.Index(-2).Type() == reflect.TypeOf(SequenceSchema{})
+		}, compareSequenceType),
 	}
 
 	// Define which Postgres versions to test against. Test on something old and something new.

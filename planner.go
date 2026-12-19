@@ -28,8 +28,8 @@ func Plan(current, target *DatabaseSchema) (automated []string, manual []string,
 			if col.ArrayDims < 0 || col.ArrayDims > 1 {
 				return nil, nil, fmt.Errorf("table %q, column %q: ArrayDims must be 0 or 1, got %d", targetTable.Name, col.Name, col.ArrayDims)
 			}
-			if col.ArrayDims == 1 && col.Type == ColumnTypeSerial {
-				return nil, nil, fmt.Errorf("table %q, column %q: arrays of serial type are not supported", targetTable.Name, col.Name)
+			if col.ArrayDims == 1 && (col.Type == ColumnTypeSerial || col.Type == ColumnTypeBigserial) {
+				return nil, nil, fmt.Errorf("table %q, column %q: arrays of %s type are not supported", targetTable.Name, col.Name, col.Type)
 			}
 		}
 		for _, idx := range targetTable.Indexes {
@@ -97,12 +97,28 @@ func generateSequenceSQL(current, target []*SequenceSchema) (automated []string,
 		if _, ok := targetSeqs[seq.Name]; ok {
 			return nil, nil, fmt.Errorf("duplicate sequence %q", seq.Name)
 		}
+		if t := normalizeSequenceType(seq.Type); t != ColumnTypeInteger && t != ColumnTypeBigint {
+			return nil, nil, fmt.Errorf("sequence %q: type must be %q or %q, got %q", seq.Name, ColumnTypeInteger, ColumnTypeBigint, seq.Type)
+		}
 		targetSeqs[seq.Name] = seq
 	}
 
 	for _, seq := range target {
-		if currentSeqs[seq.Name] == nil {
+		currentSeq := currentSeqs[seq.Name]
+		if currentSeq == nil {
 			automated = append(automated, generateCreateSequenceSQL(seq))
+			continue
+		}
+		currentType := normalizeSequenceType(currentSeq.Type)
+		targetType := normalizeSequenceType(seq.Type)
+		if currentType != targetType {
+			stmt := fmt.Sprintf("ALTER SEQUENCE %s AS %s", seq.Name, strings.ToUpper(string(targetType)))
+			if currentType == ColumnTypeInteger && targetType == ColumnTypeBigint {
+				automated = append(automated, stmt)
+			} else {
+				// Narrowing fails if the current value or bounds don't fit the new type.
+				manual = append(manual, stmt)
+			}
 		}
 	}
 
@@ -116,7 +132,14 @@ func generateSequenceSQL(current, target []*SequenceSchema) (automated []string,
 }
 
 func generateCreateSequenceSQL(seq *SequenceSchema) string {
-	return fmt.Sprintf("CREATE SEQUENCE %s INCREMENT BY %d", seq.Name, normalizeSequenceIncrement(seq.Increment))
+	return fmt.Sprintf("CREATE SEQUENCE %s AS %s INCREMENT BY %d", seq.Name, strings.ToUpper(string(normalizeSequenceType(seq.Type))), normalizeSequenceIncrement(seq.Increment))
+}
+
+func normalizeSequenceType(t ColumnType) ColumnType {
+	if t == "" {
+		return ColumnTypeBigint
+	}
+	return t
 }
 
 func normalizeSequenceIncrement(increment int64) int64 {
@@ -153,8 +176,12 @@ func columnDefinition(col *ColumnSchema) string {
 	switch col.Type {
 	case ColumnTypeSerial:
 		typeStr = "SERIAL"
+	case ColumnTypeBigserial:
+		typeStr = "BIGSERIAL"
 	case ColumnTypeInteger:
 		typeStr = "INTEGER"
+	case ColumnTypeBigint:
+		typeStr = "BIGINT"
 	case ColumnTypeNumeric:
 		switch {
 		case col.Length > 0 && col.Precision > 0:
@@ -220,6 +247,9 @@ func generateAlterTableSQL(current, target *TableSchema) (automated []string, ma
 	var automatedActions []string
 	var manualActions []string
 
+	// Statements to run after ALTER TABLE
+	var automatedAfter []string
+
 	// Check for new or modified columns
 	for _, targetCol := range target.Columns {
 		currentCol := currentColumns[targetCol.Name]
@@ -241,6 +271,11 @@ func generateAlterTableSQL(current, target *TableSchema) (automated []string, ma
 
 			if change == changeSafe {
 				automatedActions = append(automatedActions, actions...)
+				if currentCol.Type == ColumnTypeSerial && targetCol.Type == ColumnTypeBigserial {
+					// The owned sequence is integer-typed and must be widened too.
+					// It is assumed to have the default name Postgres gives to serial sequences.
+					automatedAfter = append(automatedAfter, fmt.Sprintf("ALTER SEQUENCE %s_%s_seq AS BIGINT", target.Name, targetCol.Name))
+				}
 			} else {
 				manualActions = append(manualActions, actions...)
 			}
@@ -279,6 +314,7 @@ func generateAlterTableSQL(current, target *TableSchema) (automated []string, ma
 	if len(automatedActions) > 0 {
 		automated = append(automated, fmt.Sprintf("ALTER TABLE %s %s", target.Name, strings.Join(automatedActions, ", ")))
 	}
+	automated = append(automated, automatedAfter...)
 
 	if len(manualActions) > 0 {
 		manual = append(manual, fmt.Sprintf("ALTER TABLE %s %s", target.Name, strings.Join(manualActions, ", ")))
@@ -300,6 +336,9 @@ func columnAlterActions(current, target *ColumnSchema) []string {
 		switch target.Type {
 		case ColumnTypeInteger:
 			typeStr = "INTEGER"
+		case ColumnTypeBigint, ColumnTypeBigserial:
+			// A bigserial target is only reached from serial, which already has a sequence.
+			typeStr = "BIGINT"
 		case ColumnTypeNumeric:
 			if target.Length > 0 && target.Precision > 0 {
 				typeStr = fmt.Sprintf("NUMERIC(%d, %d)", target.Length, target.Precision)
@@ -392,6 +431,12 @@ func columnChanged(current, target *ColumnSchema) change {
 		typeChanged = true
 		switch {
 		case current.Type == ColumnTypeInteger && target.Type == ColumnTypeNumeric:
+			changed = true
+		case current.Type == ColumnTypeInteger && target.Type == ColumnTypeBigint:
+			changed = true
+		case current.Type == ColumnTypeBigint && target.Type == ColumnTypeNumeric:
+			changed = true
+		case current.Type == ColumnTypeSerial && target.Type == ColumnTypeBigserial:
 			changed = true
 		case current.Type == ColumnTypeVarchar && target.Type == ColumnTypeText:
 			changed = true
@@ -500,13 +545,19 @@ func generateIndexChanges(current, target *TableSchema) (autoDrops, autoCreates,
 		targetIndexes[indexSignature(target.Name, idx)] = idx
 	}
 
-	for sig, currentIdx := range currentIndexes {
-		if targetIndexes[sig] == nil {
+	// Iterate over slices rather than maps to keep the order of statements stable.
+	for _, currentIdx := range current.Indexes {
+		if targetIndexes[indexSignature(current.Name, currentIdx)] == nil {
 			manualDrops = append(manualDrops, fmt.Sprintf("DROP INDEX %s", currentIdx.Name))
 		}
 	}
 
-	for sig, targetIdx := range targetIndexes {
+	for _, targetIdx := range target.Indexes {
+		sig := indexSignature(target.Name, targetIdx)
+		if targetIndexes[sig] != targetIdx {
+			// Identical index is listed more than once, create it only once.
+			continue
+		}
 		currentIdx := currentIndexes[sig]
 		if currentIdx == nil {
 			if targetIdx.Unique {

@@ -183,6 +183,113 @@ var (
 			wantAutomated: []string{"ALTER TABLE prices ALTER COLUMN amount TYPE NUMERIC(10, 2)"},
 		},
 		{
+			name: "int to bigint",
+			current: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name: "events",
+						Columns: []*ColumnSchema{
+							{Name: "count", Type: ColumnTypeInteger, Nullable: false},
+						},
+					},
+				},
+			},
+			target: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name: "events",
+						Columns: []*ColumnSchema{
+							{Name: "count", Type: ColumnTypeBigint, Nullable: false},
+						},
+					},
+				},
+			},
+			wantAutomated: []string{
+				"ALTER TABLE events ALTER COLUMN count TYPE BIGINT",
+			},
+		},
+		{
+			name: "bigint to numeric",
+			current: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name: "events",
+						Columns: []*ColumnSchema{
+							{Name: "count", Type: ColumnTypeBigint, Nullable: false},
+						},
+					},
+				},
+			},
+			target: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name: "events",
+						Columns: []*ColumnSchema{
+							{Name: "count", Type: ColumnTypeNumeric, Length: 30, Nullable: false},
+						},
+					},
+				},
+			},
+			wantAutomated: []string{
+				"ALTER TABLE events ALTER COLUMN count TYPE NUMERIC(30)",
+			},
+		},
+		{
+			name: "bigint to int unsafe",
+			current: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name: "events",
+						Columns: []*ColumnSchema{
+							{Name: "count", Type: ColumnTypeBigint, Nullable: false},
+						},
+					},
+				},
+			},
+			target: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name: "events",
+						Columns: []*ColumnSchema{
+							{Name: "count", Type: ColumnTypeInteger, Nullable: false},
+						},
+					},
+				},
+			},
+			wantManual: []string{
+				"ALTER TABLE events ALTER COLUMN count TYPE INTEGER",
+			},
+		},
+		{
+			name: "serial to bigserial",
+			current: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name: "events",
+						Columns: []*ColumnSchema{
+							{Name: "id", Type: ColumnTypeSerial, Nullable: false},
+						},
+						PrimaryKey: []string{"id"},
+					},
+				},
+			},
+			target: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name: "events",
+						Columns: []*ColumnSchema{
+							{Name: "id", Type: ColumnTypeBigserial, Nullable: false},
+						},
+						PrimaryKey: []string{"id"},
+					},
+				},
+			},
+			wantAutomated: []string{
+				"ALTER TABLE events ALTER COLUMN id TYPE BIGINT",
+				"ALTER SEQUENCE events_id_seq AS BIGINT",
+			},
+		},
+		{
 			name: "text to varchar unsafe",
 			current: &DatabaseSchema{
 				Tables: []*TableSchema{
@@ -408,6 +515,8 @@ var (
 						Columns: []*ColumnSchema{
 							{Name: "col_int", Type: ColumnTypeInteger, Nullable: false},
 							{Name: "col_serial", Type: ColumnTypeSerial, Nullable: false},
+							{Name: "col_bigint", Type: ColumnTypeBigint, Nullable: false},
+							{Name: "col_bigserial", Type: ColumnTypeBigserial, Nullable: false},
 							{Name: "col_numeric", Type: ColumnTypeNumeric, Length: 10, Precision: 2, Nullable: false},
 							{Name: "col_varchar", Type: ColumnTypeVarchar, Length: 100, Nullable: false},
 							{Name: "col_text", Type: ColumnTypeText, Nullable: false},
@@ -420,7 +529,7 @@ var (
 				},
 			},
 			wantAutomated: []string{
-				"CREATE TABLE all_types (col_int INTEGER NOT NULL, col_serial SERIAL NOT NULL, col_numeric NUMERIC(10, 2) NOT NULL, col_varchar VARCHAR(100) NOT NULL, col_text TEXT NOT NULL, col_bool BOOLEAN NOT NULL, col_timestamp TIMESTAMP WITHOUT TIME ZONE NOT NULL, col_timestamp_tz TIMESTAMP WITH TIME ZONE NOT NULL, col_bytes BYTEA NOT NULL)",
+				"CREATE TABLE all_types (col_int INTEGER NOT NULL, col_serial SERIAL NOT NULL, col_bigint BIGINT NOT NULL, col_bigserial BIGSERIAL NOT NULL, col_numeric NUMERIC(10, 2) NOT NULL, col_varchar VARCHAR(100) NOT NULL, col_text TEXT NOT NULL, col_bool BOOLEAN NOT NULL, col_timestamp TIMESTAMP WITHOUT TIME ZONE NOT NULL, col_timestamp_tz TIMESTAMP WITH TIME ZONE NOT NULL, col_bytes BYTEA NOT NULL)",
 			},
 		},
 		{
@@ -1324,6 +1433,67 @@ var (
 			},
 		},
 		{
+			name: "multi idx stable order",
+			current: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name: "items",
+						Columns: []*ColumnSchema{
+							{Name: "a", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "b", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "c", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "d", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "e", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "f", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "g", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "h", Type: ColumnTypeInteger, Nullable: false},
+						},
+						Indexes: []*IndexSchema{
+							{Name: "items_a_idx", Columns: []string{"a"}},
+							{Name: "items_b_idx", Columns: []string{"b"}},
+							{Name: "items_c_idx", Columns: []string{"c"}},
+							{Name: "items_d_idx", Columns: []string{"d"}},
+						},
+					},
+				},
+			},
+			target: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name: "items",
+						Columns: []*ColumnSchema{
+							{Name: "a", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "b", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "c", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "d", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "e", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "f", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "g", Type: ColumnTypeInteger, Nullable: false},
+							{Name: "h", Type: ColumnTypeInteger, Nullable: false},
+						},
+						Indexes: []*IndexSchema{
+							{Columns: []string{"e"}},
+							{Columns: []string{"f"}},
+							{Columns: []string{"g"}},
+							{Columns: []string{"h"}},
+						},
+					},
+				},
+			},
+			wantAutomated: []string{
+				"CREATE INDEX items_e_idx ON items USING btree (e)",
+				"CREATE INDEX items_f_idx ON items USING btree (f)",
+				"CREATE INDEX items_g_idx ON items USING btree (g)",
+				"CREATE INDEX items_h_idx ON items USING btree (h)",
+			},
+			wantManual: []string{
+				"DROP INDEX items_a_idx",
+				"DROP INDEX items_b_idx",
+				"DROP INDEX items_c_idx",
+				"DROP INDEX items_d_idx",
+			},
+		},
+		{
 			name: "idx no change",
 			current: &DatabaseSchema{
 				Tables: []*TableSchema{
@@ -1502,12 +1672,15 @@ var (
 						Columns: []*ColumnSchema{
 							{Name: "tags", Type: ColumnTypeText, ArrayDims: 1, Nullable: true},
 							{Name: "scores", Type: ColumnTypeInteger, ArrayDims: 1, Nullable: true},
+							{Name: "ids", Type: ColumnTypeBigint, ArrayDims: 1, Nullable: true},
 							{Name: "flags", Type: ColumnTypeBoolean, ArrayDims: 1, Nullable: true},
 						},
 					},
 				},
 			},
-			wantAutomated: []string{"CREATE TABLE things (tags TEXT[], scores INTEGER[], flags BOOLEAN[])"},
+			wantAutomated: []string{
+				"CREATE TABLE things (tags TEXT[], scores INTEGER[], ids BIGINT[], flags BOOLEAN[])",
+			},
 		},
 		{
 			name: "add array col",
@@ -1551,6 +1724,28 @@ var (
 				},
 			},
 			wantAutomated: []string{"ALTER TABLE things ALTER COLUMN vals TYPE NUMERIC[]"},
+		},
+		{
+			name: "int array to bigint",
+			current: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name:    "things",
+						Columns: []*ColumnSchema{{Name: "vals", Type: ColumnTypeInteger, ArrayDims: 1, Nullable: true}},
+					},
+				},
+			},
+			target: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{
+						Name:    "things",
+						Columns: []*ColumnSchema{{Name: "vals", Type: ColumnTypeBigint, ArrayDims: 1, Nullable: true}},
+					},
+				},
+			},
+			wantAutomated: []string{
+				"ALTER TABLE things ALTER COLUMN vals TYPE BIGINT[]",
+			},
 		},
 		{
 			name: "varchar array to text",
@@ -1639,7 +1834,9 @@ var (
 					{Name: "order_number_seq"},
 				},
 			},
-			wantAutomated: []string{"CREATE SEQUENCE order_number_seq INCREMENT BY 1"},
+			wantAutomated: []string{
+				"CREATE SEQUENCE order_number_seq AS BIGINT INCREMENT BY 1",
+			},
 		},
 		{
 			name:    "create sequence with increment",
@@ -1649,7 +1846,9 @@ var (
 					{Name: "even_seq", Increment: 2},
 				},
 			},
-			wantAutomated: []string{"CREATE SEQUENCE even_seq INCREMENT BY 2"},
+			wantAutomated: []string{
+				"CREATE SEQUENCE even_seq AS BIGINT INCREMENT BY 2",
+			},
 		},
 		{
 			name: "create sequence alongside table",
@@ -1674,7 +1873,68 @@ var (
 					{Name: "invoice_seq"},
 				},
 			},
-			wantAutomated: []string{"CREATE SEQUENCE invoice_seq INCREMENT BY 1"},
+			wantAutomated: []string{
+				"CREATE SEQUENCE invoice_seq AS BIGINT INCREMENT BY 1",
+			},
+		},
+		{
+			name:    "create integer sequence",
+			current: &DatabaseSchema{},
+			target: &DatabaseSchema{
+				Sequences: []*SequenceSchema{
+					{Name: "big_seq", Type: ColumnTypeBigint},
+					{Name: "small_seq", Type: ColumnTypeInteger},
+				},
+			},
+			wantAutomated: []string{
+				"CREATE SEQUENCE big_seq AS BIGINT INCREMENT BY 1",
+				"CREATE SEQUENCE small_seq AS INTEGER INCREMENT BY 1",
+			},
+		},
+		{
+			name: "sequence explicit bigint no change",
+			current: &DatabaseSchema{
+				Sequences: []*SequenceSchema{
+					{Name: "order_number_seq", Type: ColumnTypeBigint},
+				},
+			},
+			target: &DatabaseSchema{
+				Sequences: []*SequenceSchema{
+					{Name: "order_number_seq"},
+				},
+			},
+		},
+		{
+			name: "sequence int to bigint",
+			current: &DatabaseSchema{
+				Sequences: []*SequenceSchema{
+					{Name: "order_number_seq", Type: ColumnTypeInteger},
+				},
+			},
+			target: &DatabaseSchema{
+				Sequences: []*SequenceSchema{
+					{Name: "order_number_seq", Type: ColumnTypeBigint},
+				},
+			},
+			wantAutomated: []string{
+				"ALTER SEQUENCE order_number_seq AS BIGINT",
+			},
+		},
+		{
+			name: "sequence bigint to int unsafe",
+			current: &DatabaseSchema{
+				Sequences: []*SequenceSchema{
+					{Name: "order_number_seq"},
+				},
+			},
+			target: &DatabaseSchema{
+				Sequences: []*SequenceSchema{
+					{Name: "order_number_seq", Type: ColumnTypeInteger},
+				},
+			},
+			wantManual: []string{
+				"ALTER SEQUENCE order_number_seq AS INTEGER",
+			},
 		},
 		{
 			name: "drop sequence",
@@ -1896,6 +2156,22 @@ func TestPlanArrayValidation(t *testing.T) {
 				},
 			},
 			wantErr: "arrays of serial type are not supported",
+		},
+		{
+			name: "bigserial array rejected",
+			target: &DatabaseSchema{
+				Tables: []*TableSchema{
+					{Name: "t", Columns: []*ColumnSchema{{Name: "x", Type: ColumnTypeBigserial, ArrayDims: 1}}},
+				},
+			},
+			wantErr: "arrays of bigserial type are not supported",
+		},
+		{
+			name: "unsupported sequence type rejected",
+			target: &DatabaseSchema{
+				Sequences: []*SequenceSchema{{Name: "s", Type: ColumnTypeText}},
+			},
+			wantErr: `sequence "s": type must be "integer" or "bigint", got "text"`,
 		},
 		{
 			name: "array to scalar impossible",

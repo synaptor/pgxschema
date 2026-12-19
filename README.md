@@ -12,7 +12,7 @@
 - No standalone schema migration tools needed.
 - Support for progressive rollouts: multiple versions of the application won't fight for schema updates.
 - Many instances can start at the same time without conflicts.
-- Only safe schema changes are applied automatically (e.g., adding columns, creating tables, creating sequences, expanding types).
+- Only safe schema changes are applied automatically (e.g., adding columns, creating tables, creating sequences, expanding types such as `integer` to `bigint` or `serial` to `bigserial`).
 - Schema changes that are not safe (i.e., changes that can cause data loss) are logged as warnings for manual execution.
 
 ## Usage
@@ -51,8 +51,9 @@ func main() {
             {
                 Name: "posts",
                 Columns: []*pgxschema.ColumnSchema{
-                    {Name: "id", Type: pgxschema.ColumnTypeSerial, Nullable: false},
+                    {Name: "id", Type: pgxschema.ColumnTypeBigserial, Nullable: false},
                     {Name: "user_id", Type: pgxschema.ColumnTypeInteger, Nullable: false},
+                    {Name: "view_count", Type: pgxschema.ColumnTypeBigint, Nullable: false, Default: "0"},
                     {Name: "title", Type: pgxschema.ColumnTypeVarchar, Length: 200, Nullable: false},
                     {Name: "content", Type: pgxschema.ColumnTypeText, Nullable: true},
                     {Name: "created_at", Type: pgxschema.ColumnTypeTimestamp, Nullable: false},
@@ -77,6 +78,9 @@ func main() {
 
             // Sequence with a custom increment.
             {Name: "even_seq", Increment: 2},
+
+            // Sequences are bigint by default; integer can be set explicitly.
+            {Name: "ticket_seq", Type: pgxschema.ColumnTypeInteger},
         },
     }); err != nil {
         log.Fatal(err)

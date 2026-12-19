@@ -67,7 +67,8 @@ const (
 	sqlListSequences = `
 			SELECT
 				c.relname,
-				s.seqincrement
+				s.seqincrement,
+				format_type(s.seqtypid, NULL)
 			FROM pg_sequence s
 			JOIN pg_class c ON c.oid = s.seqrelid
 			JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -150,6 +151,12 @@ func Read(ctx context.Context, db Querier) (*DatabaseSchema, error) {
 					col.Type = ColumnTypeSerial
 					columnDefault = nil
 				}
+			case "bigint":
+				col.Type = ColumnTypeBigint
+				if columnDefault != nil && strings.HasPrefix(*columnDefault, "nextval(") {
+					col.Type = ColumnTypeBigserial
+					columnDefault = nil
+				}
 			case "character varying", "varchar":
 				col.Type = ColumnTypeVarchar
 				if charMaxLength != nil {
@@ -179,6 +186,8 @@ func Read(ctx context.Context, db Querier) (*DatabaseSchema, error) {
 				switch udtName {
 				case "_int4":
 					col.Type = ColumnTypeInteger
+				case "_int8":
+					col.Type = ColumnTypeBigint
 				case "_numeric":
 					col.Type = ColumnTypeNumeric
 					// atttypmod stores element precision and scale: encoded = atttypmod - 4,
@@ -297,14 +306,24 @@ func Read(ctx context.Context, db Querier) (*DatabaseSchema, error) {
 		var (
 			name      string
 			increment int64
+			dataType  string
 		)
-		if err := rows.Scan(&name, &increment); err != nil {
+		if err := rows.Scan(&name, &increment, &dataType); err != nil {
 			return nil, fmt.Errorf("scanning sequence: %w", err)
 		}
-		schema.Sequences = append(schema.Sequences, &SequenceSchema{
+		seq := &SequenceSchema{
 			Name:      name,
 			Increment: increment,
-		})
+		}
+		switch dataType {
+		case "integer":
+			seq.Type = ColumnTypeInteger
+		case "bigint":
+			seq.Type = ColumnTypeBigint
+		default:
+			return nil, fmt.Errorf("unsupported data type %q for sequence %q", dataType, name)
+		}
+		schema.Sequences = append(schema.Sequences, seq)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("reading sequences: %w", err)
